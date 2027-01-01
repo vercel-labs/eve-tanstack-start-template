@@ -139,6 +139,9 @@ function AgentMessagePart({
   readonly showCaret: boolean;
 }) {
   switch (part.type) {
+    case "data": {
+      return null;
+    }
     case "file": {
       return <AttachmentPart part={part} />;
     }
