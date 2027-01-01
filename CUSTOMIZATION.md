@@ -46,7 +46,7 @@ When you add or remove a tool, update the Tools section to match. The Response s
 
 ### Model and session limits
 
-Change `model` in [agent/agent.ts](agent/agent.ts) to use another [AI Gateway model](https://vercel.com/ai-gateway/models). The template uses `openai/gpt-6.1-sol-fast` and limits each conversation to `300_000` input tokens through `maxInputTokensPerSession`. See [eve's agent configuration](https://eve.dev/docs/agent-config) for output and cost limits.
+Change `model` in [agent/agent.ts](agent/agent.ts) to use another [AI Gateway model](https://vercel.com/ai-gateway/models). The template uses `openai/gpt-6.1-sol-fast` and limits each conversation to `300_000` input tokens through the `limits.sessionUsage` predicate. See [eve's agent configuration](https://eve.dev/docs/agent-config) for output and cost limits.
 
 ## Add or remove tools
 
@@ -159,6 +159,8 @@ To add a component, such as a star rating:
 3. Run `pnpm typecheck` to confirm the two files match.
 
 To accept child elements, as `CardRow` does, add `slots: ["default"]` to the catalog entry and render `children` in the component.
+
+Result cards can use an image the agent found or look up the linked page's preview image. The server fetches only HTTPS pages whose DNS answers are all public addresses, and checks every redirect the same way. Connections use those exact answers, so DNS changes cannot redirect a validated connection to a private address. Private pages, failed lookups, and pages without image metadata leave the card without a preview. Lookups share a four-second deadline, follow at most three redirects, and read at most 256 KiB of HTML.
 
 The catalog combines components from `@json-render/shadcn`, such as `Table` and `Alert`, with components written for this template, such as `ResultCard`, `Metric`, and `Steps`. To add another shadcn component from json-render, add `shadcnComponentDefinitions.<Name>` to the catalog and `shadcnComponents.<Name>` to the registry. To restyle one, replace its registry entry with your own component, as the template does for `Heading`, `Text`, `Progress`, and `Table`, which sorts by column with TanStack Table.
 

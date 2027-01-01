@@ -1,10 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { ClientError } from "eve/client";
-import type { MessagePart } from "eve/client";
 import { failure, interaction, turns } from "eve/events";
-import type { Answer } from "eve/events";
 import { useEveAgent } from "eve/react";
-import type { UseEveAgentReturn } from "eve/react";
 import { AlertCircleIcon, BrainIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -32,9 +29,13 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { AgentMessage } from "./agent-message";
+import type { AgentAnswer } from "./agent-message";
 
 const DEFAULT_AGENT_NAME = "eve TanStack Agent";
 const AGENT_NAME = WEB_CHAT_AGENT ?? DEFAULT_AGENT_NAME;
+
+type EveAgent = ReturnType<typeof useEveAgent>;
+type UserContent = Extract<Parameters<EveAgent["send"]>[0], readonly unknown[]>;
 
 /** Whether to show the thinking indicator, and the empty assistant message it replaces. */
 interface PendingAssistant {
@@ -301,7 +302,7 @@ async function readAccessStatus(): Promise<AccessStatus | null> {
  * @returns The derived {@link ChatView}.
  */
 function getChatView(
-  agent: UseEveAgentReturn,
+  agent: EveAgent,
   {
     actionError,
     sessionId,
@@ -337,14 +338,14 @@ function getChatView(
 
 /**
  * Decides whether to show the thinking indicator, and which empty assistant
- * message it replaces.
+ * message (one with only `step-start` parts) it replaces.
  *
  * @param agent - The `useEveAgent` result.
- * @param isBusy - Whether the agent has outstanding work.
+ * @param isBusy - Whether a turn is submitted or streaming.
  * @returns Whether to show the indicator, and the message ID it hides.
  */
 function getPendingAssistant(
-  agent: UseEveAgentReturn,
+  agent: EveAgent,
   isBusy: boolean
 ): PendingAssistant {
   const lastMessage = agent.messages.at(-1);
@@ -354,7 +355,13 @@ function getPendingAssistant(
   if (lastMessage?.role !== "assistant") {
     return { hiddenMessageId: undefined, showThinking: true };
   }
-  const isEmptyShell = lastMessage.parts.length === 0;
+  const isEmptyShell = lastMessage.parts.every(
+    (part) =>
+      part.type !== "text" &&
+      part.type !== "reasoning" &&
+      part.type !== "tool" &&
+      part.type !== "interaction"
+  );
   return {
     hiddenMessageId: isEmptyShell ? lastMessage.id : undefined,
     showThinking: isEmptyShell,
@@ -371,8 +378,8 @@ function getPendingAssistant(
 function toUserContent(
   text: string,
   files: PromptInputMessage["files"]
-): readonly MessagePart[] {
-  const parts: MessagePart[] = [];
+): UserContent {
+  const parts: UserContent[number][] = [];
   if (text.length > 0) {
     parts.push({ text, type: "text" });
   }
@@ -400,23 +407,20 @@ function ChatConversation({
   view,
 }: {
   /** The `useEveAgent` result. */
-  readonly agent: UseEveAgentReturn;
+  readonly agent: EveAgent;
   /** Whether the page opened on an existing session. */
   readonly isInitialSession: boolean;
   /** Submits answers to questions and approvals. */
-  readonly onInputResponses: (responses: readonly Answer[]) => Promise<void>;
+  readonly onInputResponses: (
+    responses: readonly AgentAnswer[]
+  ) => Promise<void>;
   /** The derived {@link ChatView}. */
   readonly view: ChatView;
 }) {
   const { messages } = agent;
-  const canRespond = (interactionId: string) => {
-    const prompt = interaction(agent.view, interactionId);
-    return (
-      !view.isResuming &&
-      prompt?.status === "open" &&
-      prompt.answer === undefined
-    );
-  };
+  const canRespond = (interactionId: string) =>
+    !view.isResuming &&
+    interaction(agent.view, interactionId)?.status === "open";
   const scrollKey =
     messages.length > 0 && view.activeSessionId !== undefined
       ? `eve:web-chat-scroll:${view.activeSessionId}`
@@ -436,13 +440,11 @@ function ChatConversation({
             <AgentMessage
               canRespond={canRespond}
               isStreaming={
-                view.isBusy &&
-                message.metadata?.status === "streaming" &&
-                message.id === messages.at(-1)?.id
+                agent.status === "busy" && message.id === messages.at(-1)?.id
               }
               key={message.id}
               message={message}
-              onInputResponses={onInputResponses}
+              onAnswers={onInputResponses}
             />
           )
         )}
@@ -588,16 +590,18 @@ function PendingThinking() {
 }
 
 /**
- * Finds the failure of the latest turn or of the session itself.
+ * Finds the latest turn failure, ignoring failures a later turn or message superseded.
  *
  * @param view - The agent's committed session view.
- * @returns A user-facing failure message, if any.
+ * @returns A user-facing failure message, or `undefined` when the latest turn did not fail.
  */
-function getLatestTurnFailure(
-  view: UseEveAgentReturn["view"]
-): string | undefined {
-  const turnFailure = failure(view, turns(view).at(-1)?.turnId);
-  return turnFailure?.code === "MODEL_CALL_FAILED"
-    ? "The model is temporarily unavailable. Please try again."
-    : turnFailure?.message;
+function getLatestTurnFailure(view: EveAgent["view"]): string | undefined {
+  const latestTurn = turns(view).at(-1);
+  const turnFailure = failure(view, latestTurn?.turnId);
+  if (turnFailure !== undefined) {
+    return turnFailure.code === "MODEL_CALL_FAILED"
+      ? "The model is temporarily unavailable. Please try again."
+      : turnFailure.message;
+  }
+  return undefined;
 }
